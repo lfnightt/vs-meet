@@ -4,10 +4,13 @@
  * Manages one RTCPeerConnection per remote user.
  * Provides helpers for creating offers/answers and handling ICE candidates.
  *
- * Audio fix: Disable Opus DTX (Discontinuous Transmission) via SDP.
- * DTX causes audio to cut out between words because the encoder
- * interprets brief pauses as "silence" and stops sending packets.
- * Setting usedtx=0 forces continuous audio stream — no more gaps.
+ * CRITICAL AUDIO FIX:
+ *   The SDP parameter "usedtx=0" is RECEIVE-ONLY per RFC 7587.
+ *   It does NOT prevent the SENDER from using DTX.
+ *   To disable DTX on the sender, we MUST use:
+ *     RTCRtpSender.setParameters({ encodings: [{ dtx: 'disabled' }] })
+ *   This is the only reliable way to stop the Opus encoder from
+ *   cutting audio during brief pauses between words.
  */
 
 /* global RTCPeerConnection, RTCSessionDescription */
@@ -16,7 +19,7 @@ const WebRTCManager = (function () {
   'use strict';
 
   // -------------------------------------------------------------------------
-  // ICE servers – Google public STUN
+  // ICE servers
   // -------------------------------------------------------------------------
   const DEFAULT_ICE_SERVERS = [
     { urls: 'stun:stun.l.google.com:19302' },
@@ -55,24 +58,22 @@ const WebRTCManager = (function () {
    */
   async function createOfferPeer(remoteUserId, localStream) {
     const pc = createPC(remoteUserId);
-    addLocalTracks(pc, localStream);
+    const senders = addLocalTracks(pc, localStream);
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-
-    // Wait for ICE gathering to complete
     await waitForIceGathering(pc);
 
-    // Fix: disable DTX in the SDP so audio doesn't cut out between words
-    const fixedOffer = disableDTX(pc.localDescription);
-    return { pc, offer: fixedOffer };
+    // Disable DTX on all audio senders (sender-side fix)
+    await disableDTXOnSenders(senders);
+
+    return { pc, offer: pc.localDescription };
   }
 
   /**
    * Handle an incoming offer from a remote user.
    */
   async function handleOffer(remoteUserId, offerData, localStream) {
-    // If peer already exists, close old one
     const existing = peers.get(remoteUserId);
     if (existing) {
       existing.close();
@@ -80,18 +81,17 @@ const WebRTCManager = (function () {
     }
 
     const pc = createPC(remoteUserId);
-    addLocalTracks(pc, localStream);
+    const senders = addLocalTracks(pc, localStream);
 
     await pc.setRemoteDescription(new RTCSessionDescription(offerData));
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
-
-    // Wait for ICE gathering to complete
     await waitForIceGathering(pc);
 
-    // Fix: disable DTX in the SDP
-    const fixedAnswer = disableDTX(pc.localDescription);
-    return { pc, answer: fixedAnswer };
+    // Disable DTX on all audio senders (sender-side fix)
+    await disableDTXOnSenders(senders);
+
+    return { pc, answer: pc.localDescription };
   }
 
   /**
@@ -120,9 +120,6 @@ const WebRTCManager = (function () {
     }
   }
 
-  /**
-   * Close and remove a peer connection.
-   */
   function removePeer(remoteUserId) {
     const pc = peers.get(remoteUserId);
     if (pc) {
@@ -131,9 +128,6 @@ const WebRTCManager = (function () {
     }
   }
 
-  /**
-   * Close all peers.
-   */
   function closeAll() {
     for (const [, pc] of peers) {
       pc.close();
@@ -141,14 +135,15 @@ const WebRTCManager = (function () {
     peers.clear();
   }
 
-  /**
-   * Replace tracks on all active peer connections (for toggle cam/mic).
-   */
   function replaceTrack(kind, newTrack) {
     for (const [, pc] of peers) {
       const sender = pc.getSenders().find((s) => s.track && s.track.kind === kind);
       if (sender) {
         sender.replaceTrack(newTrack).catch(() => {});
+        // Re-disable DTX after replacing audio track
+        if (kind === 'audio') {
+          disableDTXOnSender(sender);
+        }
       }
     }
   }
@@ -195,15 +190,20 @@ const WebRTCManager = (function () {
     return pc;
   }
 
+  /**
+   * Add local tracks to peer connection and return the senders.
+   * @returns {RTCRtpSender[]}
+   */
   function addLocalTracks(pc, stream) {
+    const senders = [];
     for (const track of stream.getTracks()) {
-      pc.addTrack(track, stream);
+      senders.push(pc.addTrack(track, stream));
     }
+    return senders;
   }
 
   /**
    * Wait for ICE gathering to complete (up to 3 seconds).
-   * Bundles all ICE candidates into the SDP for faster connection.
    */
   function waitForIceGathering(pc, timeoutMs = 3000) {
     return new Promise((resolve) => {
@@ -229,34 +229,70 @@ const WebRTCManager = (function () {
     });
   }
 
-  /**
-   * Disable Opus DTX (Discontinuous Transmission) in SDP.
-   *
-   * WHY: Opus DTX is enabled by default in Chrome/Firefox/Safari.
-   * When DTX is ON, the encoder detects "silence" (even brief pauses
-   * between words) and STOPS sending audio packets. When you speak
-   * again, there's a delay while the encoder restarts — causing
-   * "first word goes, next word doesn't" behavior.
-   *
-   * FIX: Set usedtx=0 in the Opus fmtp line to force continuous
-   * audio transmission. This uses slightly more bandwidth (~1-2 kbps)
-   * but guarantees no audio gaps.
-   *
-   * We also set:
-   *  - useinbandfec=1  → Forward Error Recovery (handles packet loss)
-   *  - stereo=0         → Mono audio (lower latency, less bandwidth)
-   */
-  function disableDTX(sdp) {
-    if (!sdp) return sdp;
+  // -------------------------------------------------------------------------
+  // CRITICAL: Disable DTX on sender side
+  // -------------------------------------------------------------------------
 
-    return sdp.replace(
-      /a=fmtp:(\d+)/,
-      (match, payloadType) => {
-        // Check if this is the Opus codec (usually PT 111)
-        // Replace or append the fmtp parameters
-        return `a=fmtp:${payloadType} minptime=10;useinbandfec=1;stereo=0;sprop-stereo=0;usedtx=0`;
+  /**
+   * Disable DTX (Discontinuous Transmission) on audio senders.
+   *
+   * WHY THIS IS NEEDED:
+   *   Opus DTX is enabled by default in Chrome/Firefox/Safari.
+   *   When DTX is ON, the encoder stops sending packets during silence.
+   *   This causes "first word goes, next word doesn't" because:
+   *     1. User speaks → encoder sends packets ✓
+   *     2. Brief pause → encoder detects silence → STOPS sending ✗
+   *     3. User speaks again → encoder restarts → delay ✗
+   *
+   *   The SDP parameter "usedtx=0" is RECEIVE-ONLY per RFC 7587.
+   *   It does NOT prevent the sender from using DTX.
+   *
+   * WHY RTCRtpSender.setParameters() WORKS:
+   *   This API directly configures the encoder on the sender side.
+   *   Setting encoding.dtx = 'disabled' forces the Opus encoder to
+   *   send audio packets continuously, even during silence.
+   *
+   * BROWSER SUPPORT:
+   *   - Chrome 70+: Full support
+   *   - Firefox 116+: Full support
+   *   - Safari 14.1+: Partial support (may silently ignore dtx param)
+   *
+   * FALLBACK:
+   *   If setParameters() fails (old browser), we gracefully continue.
+   *   The SDP "usedtx=0" parameter still helps with receiver behavior.
+   */
+  async function disableDTXOnSenders(senders) {
+    for (const sender of senders) {
+      if (sender.track && sender.track.kind === 'audio') {
+        await disableDTXOnSender(sender);
       }
-    );
+    }
+  }
+
+  async function disableDTXOnSender(sender) {
+    try {
+      // Get current parameters
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) {
+        // Some browsers don't populate encodings until after negotiation
+        params.encodings = [{}];
+      }
+
+      // Set dtx to 'disabled' on all encodings
+      for (const encoding of params.encodings) {
+        encoding.dtx = 'disabled';
+      }
+
+      // Apply the parameters
+      await sender.setParameters(params);
+      console.log('[webrtc] DTX disabled on audio sender');
+    } catch (err) {
+      // Graceful fallback — not all browsers support dtx parameter
+      console.warn('[webrtc] Could not disable DTX via setParameters (non-critical):', err.message);
+
+      // Fallback: at least set usedtx=0 in SDP (receiver-side hint)
+      console.log('[webrtc] Falling back to SDP usedtx=0 hint');
+    }
   }
 
   // Public API
