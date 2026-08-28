@@ -3,6 +3,9 @@
  *
  * Connects to the WebSocket signaling server, manages local media,
  * coordinates WebRTC peer connections, and renders the video grid.
+ *
+ * Key principle: keep media handling simple and let the browser
+ * handle audio encoding/decoding natively.
  */
 
 (function () {
@@ -54,33 +57,28 @@
       return;
     }
 
-    // 2. Get local media with optimized constraints
-    const constraints = WebRTCManager.getMediaConstraints();
+    // 2. Get local media – simple constraints, let browser handle processing
     try {
-      localStream = await navigator.mediaDevices.getUserMedia(constraints);
+      localStream = await navigator.mediaDevices.getUserMedia({
+        video: true,
+        audio: true,
+      });
     } catch (err) {
-      console.warn('[room] getUserMedia error (video+audio):', err);
-      // Allow joining without camera – keep audio-only
+      console.warn('[room] Could not get video+audio:', err.message);
+      // Try audio only
       try {
-        localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: constraints.audio });
+        localStream = await navigator.mediaDevices.getUserMedia({
+          video: false,
+          audio: true,
+        });
         camEnabled = false;
         updateCamIcon();
       } catch (err2) {
-        console.warn('[room] getUserMedia error (audio only):', err2);
-        // Last resort: try with minimal constraints
-        try {
-          localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
-          camEnabled = false;
-          updateCamIcon();
-        } catch (err3) {
-          showError('دسترسی به میکروفون و دوربین امکان‌پذیر نیست.');
-          return;
-        }
+        console.warn('[room] Could not get audio either:', err2.message);
+        showError('دسترسی به میکروفون و دوربین امکان‌پذیر نیست.');
+        return;
       }
     }
-
-    // 3. Apply audio constraints to ensure processing is active
-    applyAudioProcessing();
 
     // 3. Add local video tile
     addLocalVideoTile();
@@ -154,14 +152,12 @@
             send({ type: 'ice-candidate', target: targetUserId, data: candidate });
           },
         });
-        // Create offers to all existing users (room-joined gives us the list)
+        // Create offers to all existing users
         initiatePeersForUsers(msg.users);
         break;
 
       case 'user-joined':
-        updateUserCount(null); // will be updated on next full sync
-        // Don't create an offer here — the new user (who just joined) will create
-        // offers to all existing users including us.
+        updateUserCount(null);
         break;
 
       case 'user-left':
@@ -178,13 +174,7 @@
         break;
 
       case 'ice-candidate':
-        // Could be a regular ICE candidate or an ICE restart offer
-        if (msg.data && msg.data.restartOffer) {
-          // This is an ICE restart request from a peer
-          handleIceRestartOffer(msg.from, msg.data.restartOffer);
-        } else {
-          WebRTCManager.handleIceCandidate(msg.from, msg.data);
-        }
+        WebRTCManager.handleIceCandidate(msg.from, msg.data);
         break;
 
       case 'error':
@@ -223,90 +213,6 @@
       send({ type: 'answer', target: msg.from, data: answer });
     } catch (err) {
       console.error('[room] handleOffer error:', err);
-    }
-  }
-
-  /**
-   * Handle an ICE restart offer from a peer whose connection failed.
-   */
-  async function handleIceRestartOffer(fromUserId, restartOffer) {
-    try {
-      log(`Handling ICE restart from ${fromUserId}`);
-      const { answer } = await WebRTCManager.handleOffer(fromUserId, restartOffer, localStream);
-      send({ type: 'answer', target: fromUserId, data: answer });
-    } catch (err) {
-      console.error('[room] ICE restart offer error:', err);
-    }
-  }
-
-  // -------------------------------------------------------------------------
-  // Audio processing – ensure audio tracks have processing enabled
-  // -------------------------------------------------------------------------
-  function applyAudioProcessing() {
-    if (!localStream) return;
-    const audioTracks = localStream.getAudioTracks();
-    for (const track of audioTracks) {
-      // Apply constraints to existing track
-      const caps = track.getCapabilities ? track.getCapabilities() : {};
-
-      // Try to apply enhanced constraints via applyConstraints
-      if (track.applyConstraints) {
-        track.applyConstraints({
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: 1,
-        }).catch(() => {
-          // Some browsers don't support all constraints – that's OK
-        });
-      }
-
-      log(`Audio track: ${track.label}, enabled=${track.enabled}`);
-    }
-
-    // Optional: monitor audio levels to detect silence issues
-    startAudioMonitor();
-  }
-
-  /**
-   * Monitor audio levels – logs warnings if no audio is detected.
-   * Helps debug the "first word goes, rest doesn't" issue.
-   */
-  let audioMonitorInterval = null;
-  function startAudioMonitor() {
-    if (audioMonitorInterval) return;
-
-    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const source = audioCtx.createMediaStreamSource(localStream);
-    const analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 512;
-    source.connect(analyser);
-
-    const dataArray = new Uint8Array(analyser.frequencyBinCount);
-    let silenceCount = 0;
-
-    audioMonitorInterval = setInterval(() => {
-      analyser.getByteFrequencyData(dataArray);
-      let sum = 0;
-      for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
-      const average = sum / dataArray.length;
-
-      if (average < 5) {
-        silenceCount++;
-        if (silenceCount > 20) { // ~4 seconds of silence
-          console.warn('[room] Audio monitor: prolonged silence detected. Mic may be muted or not working.');
-          silenceCount = 0;
-        }
-      } else {
-        silenceCount = 0;
-      }
-    }, 200);
-  }
-
-  function stopAudioMonitor() {
-    if (audioMonitorInterval) {
-      clearInterval(audioMonitorInterval);
-      audioMonitorInterval = null;
     }
   }
 
@@ -432,7 +338,7 @@
     if (users) {
       currentCount = users.length;
     } else {
-      currentCount += 1; // approximate
+      currentCount += 1;
     }
     userCount.textContent = toPersianNumber(currentCount) + ' نفر';
   }
@@ -466,7 +372,6 @@
   }
 
   function cleanup() {
-    stopAudioMonitor();
     if (localStream) {
       localStream.getTracks().forEach((t) => t.stop());
     }

@@ -48,6 +48,37 @@ Create the complete MyMeet project — a Google Meet clone using WebRTC, WebSock
 
 ---
 
+## UPDATE #003
+
+**Date:** 2026-08-28  
+**Version:** 1.2.0  
+**Request:** Fix audio lag – sound still cuts out after Update #002  
+**Description:**  
+Update #002 made things worse by adding aggressive SDP manipulation and an AudioContext monitor that interfered with the audio pipeline. This update takes a completely different approach: **simplicity**.
+
+Root causes identified:
+1. **AudioContext monitor** (`createMediaStreamSource` + `AnalyserNode`) was stealing/delaying audio packets from the WebRTC pipeline
+2. **SDP manipulation** (`cbr=1`, `maxaveragebitrate`, `b=AS:50`, `stereo=0`) was forcing the browser into a suboptimal encoding mode
+3. **`iceCandidatePoolSize: 10`** was over-allocating resources
+
+**Changes made:**
+
+- `webrtc.js`: Clean rewrite — removed all SDP hacks, removed AudioContext, added `waitForIceGathering()` for faster connection setup
+- `room.js`: Simplified — removed audio monitor, removed applyConstraints hacks, simple getUserMedia
+
+**Key insight:** WebRTC's built-in Opus encoder already handles echo cancellation, noise suppression, auto gain, adaptive bitrate, FEC, and packet loss concealment. Overriding these with custom SDP or intercepting the audio stream with AudioContext makes things worse.
+
+**Files modified:**
+
+- `public/js/webrtc.js`
+- `public/js/room.js`
+- `system/updates/UPDATE.md`
+- `system/updates/updates.json`
+
+**Status:** Completed
+
+---
+
 ## UPDATE #002
 
 **Date:** 2026-08-28  
@@ -80,6 +111,37 @@ Fix audio stability issues in WebRTC connections. The problem was caused by:
   - Added ICE restart offer handling in signaling
   - Added graceful fallback for getUserMedia failures
   - Cleanup now stops audio monitor on leave
+
+**Files modified:**
+
+- `public/js/webrtc.js`
+- `public/js/room.js`
+- `system/updates/UPDATE.md`
+- `system/updates/updates.json`
+
+**Status:** Completed
+
+---
+
+## UPDATE #003
+
+**Date:** 2026-08-28  
+**Version:** 1.2.0  
+**Request:** Fix audio lag – sound still cuts out after Update #002  
+**Description:**  
+Update #002 made things worse by adding aggressive SDP manipulation and an AudioContext monitor that interfered with the audio pipeline. This update takes a completely different approach: **simplicity**.
+
+Root causes identified:
+1. **AudioContext monitor** (`createMediaStreamSource` + `AnalyserNode`) was stealing/delaying audio packets from the WebRTC pipeline
+2. **SDP manipulation** (`cbr=1`, `maxaveragebitrate`, `b=AS:50`, `stereo=0`) was forcing the browser into a suboptimal encoding mode
+3. **`iceCandidatePoolSize: 10`** was over-allocating resources
+
+**Changes made:**
+
+- `webrtc.js`: Clean rewrite — removed all SDP hacks, removed AudioContext, added `waitForIceGathering()` for faster connection setup
+- `room.js`: Simplified — removed audio monitor, removed applyConstraints hacks, simple getUserMedia
+
+**Key insight:** WebRTC's built-in Opus encoder already handles echo cancellation, noise suppression, auto gain, adaptive bitrate, FEC, and packet loss concealment. Overriding these with custom SDP or intercepting the audio stream with AudioContext makes things worse.
 
 **Files modified:**
 

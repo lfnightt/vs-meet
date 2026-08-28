@@ -41,6 +41,20 @@
         "system/updates/updates.json"
       ],
       "status": "completed"
+    },
+    {
+      "id": 3,
+      "date": "2026-08-28",
+      "version": "1.2.0",
+      "request": "Fix audio lag – sound still cuts out after Update #002",
+      "description": "Removed aggressive SDP manipulation and AudioContext monitor that were interfering with audio pipeline. Simplified to let browser handle audio natively. Added waitForIceGathering() for faster connection setup.",
+      "files": [
+        "public/js/webrtc.js",
+        "public/js/room.js",
+        "system/updates/UPDATE.md",
+        "system/updates/updates.json"
+      ],
+      "status": "completed"
     }
   ]
 }
