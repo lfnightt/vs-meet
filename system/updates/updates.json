@@ -5,6 +5,7 @@
     { "id": 2, "date": "2026-08-28", "version": "1.1.0", "request": "Fix audio lag – first attempt", "status": "reverted" },
     { "id": 3, "date": "2026-08-28", "version": "1.2.0", "request": "Fix audio lag – removed harmful changes", "status": "completed" },
     { "id": 4, "date": "2026-08-28", "version": "1.3.0", "request": "Fix audio lag – SDP usedtx=0", "status": "incomplete" },
-    { "id": 5, "date": "2026-08-28", "version": "2.0.0", "request": "Fix audio lag – RTCRtpSender.setParameters() with dtx:disabled", "status": "completed", "files": ["public/js/webrtc.js"] }
+    { "id": 5, "date": "2026-08-28", "version": "2.0.0", "request": "Fix audio lag – RTCRtpSender.setParameters", "status": "incomplete" },
+    { "id": 6, "date": "2026-08-28", "version": "3.0.0", "request": "Add WebRTC Stats diagnostics + Debug Panel to find real root cause", "status": "completed", "files": ["public/js/webrtc.js", "public/js/room.js"] }
   ]
 }

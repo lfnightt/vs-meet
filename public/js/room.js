@@ -4,8 +4,7 @@
  * Connects to the WebSocket signaling server, manages local media,
  * coordinates WebRTC peer connections, and renders the video grid.
  *
- * Key principle: keep media handling simple and let the browser
- * handle audio encoding/decoding natively.
+ * Includes debug panel (?debug=1) for WebRTC audio diagnostics.
  */
 
 (function () {
@@ -33,9 +32,10 @@
   // State
   // -------------------------------------------------------------------------
   const pathParts = window.location.pathname.split('/');
-  const roomParam = pathParts[pathParts.length - 1]; // "new" or "<id>"
-  const params = new URLSearchParams(window.location.search);
-  const userId = params.get('user') || Math.random().toString(36).substring(2, 10);
+  const roomParam = pathParts[pathParts.length - 1];
+  const urlParams = new URLSearchParams(window.location.search);
+  const userId = urlParams.get('user') || Math.random().toString(36).substring(2, 10);
+  const DEBUG_MODE = urlParams.get('debug') === '1';
 
   /** @type {WebSocket|null} */
   let ws = null;
@@ -48,16 +48,108 @@
   const remoteVideos = new Map();
 
   // -------------------------------------------------------------------------
+  // Debug Panel
+  // -------------------------------------------------------------------------
+  if (DEBUG_MODE) {
+    createDebugPanel();
+    console.log('[room] Debug mode enabled — panel visible on screen');
+  }
+
+  function createDebugPanel() {
+    const panel = document.createElement('div');
+    panel.id = 'debugPanel';
+    panel.innerHTML = `
+      <div style="font-weight:bold;margin-bottom:6px;font-size:13px;">🔍 WEBRTC AUDIO DEBUG</div>
+      <div id="debugContent">Initializing...</div>
+    `;
+    document.body.appendChild(panel);
+
+    // Add styles
+    const style = document.createElement('style');
+    style.textContent = `
+      #debugPanel {
+        position: fixed;
+        top: 60px;
+        left: 10px;
+        width: 340px;
+        max-height: 80vh;
+        overflow-y: auto;
+        background: rgba(0,0,0,0.88);
+        color: #0f0;
+        font-family: 'Courier New', monospace;
+        font-size: 11px;
+        padding: 10px;
+        border-radius: 8px;
+        z-index: 9999;
+        line-height: 1.5;
+        border: 1px solid #333;
+      }
+      #debugPanel .warn { color: #ff0; }
+      #debugPanel .err  { color: #f44; }
+      #debugPanel .ok   { color: #0f0; }
+      #debugPanel .label { color: #888; }
+      #debugPanel .section { color: #4af; font-weight: bold; margin-top: 6px; border-top: 1px solid #333; padding-top: 4px; }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function updateDebugPanel(data) {
+    if (!DEBUG_MODE) return;
+    const el = document.getElementById('debugContent');
+    if (!el) return;
+
+    const lossPercent = data.packetsReceived > 0
+      ? ((data.packetsLost / (data.packetsReceived + data.packetsLost)) * 100).toFixed(2)
+      : '0';
+
+    const isPacketLoss = data.packetsLostDelta > 0;
+    const isDiscarded = data.packetsDiscardedDelta > 0;
+    const isConcealed = data.concealedSamplesDelta > 1000;
+    const isConcealEvent = data.concealmentEventsDelta > 0;
+
+    el.innerHTML = `
+      <div class="section">📡 Connection</div>
+      <div>Codec: <b>${data.codec || 'unknown'}</b></div>
+      <div>ICE: <span class="${data.iceState === 'connected' ? 'ok' : 'warn'}">${data.iceState}</span></div>
+      <div>Conn: <span class="${data.connState === 'connected' ? 'ok' : 'warn'}">${data.connState}</span></div>
+
+      <div class="section">📥 Inbound Audio (per second)</div>
+      <div>Packets received: <b>${data.packetsReceived}</b></div>
+      <div>Packets lost: <b class="${isPacketLoss ? 'err' : 'ok'}">${data.packetsLost} (Δ${data.packetsLostDelta})</b></div>
+      <div>Loss %: <b class="${parseFloat(lossPercent) > 1 ? 'err' : 'ok'}">${lossPercent}%</b></div>
+      <div>Jitter: <b>${data.jitter} ms</b></div>
+      <div>Packets discarded: <b class="${isDiscarded ? 'err' : 'ok'}">${data.packetsDiscarded} (Δ${data.packetsDiscardedDelta})</b></div>
+      <div>Concealed samples: <b class="${isConcealed ? 'err' : 'ok'}">${data.concealedSamples} (Δ${data.concealedSamplesDelta})</b></div>
+      <div>Concealment events: <b class="${isConcealEvent ? 'err' : 'ok'}">${data.concealmentEvents} (Δ${data.concealmentEventsDelta})</b></div>
+      <div>Silent concealed: <b>${data.silentConcealedSamples}</b></div>
+      <div>Jitter buf delay: <b>${data.jitterBufferDelay}</b></div>
+      <div>Jitter buf target: <b>${data.jitterBufferTargetDelay}</b></div>
+      <div>Jitter buf min: <b>${data.jitterBufferMinimumDelay}</b></div>
+
+      <div class="section">📤 Outbound Audio</div>
+      <div>Packets sent: <b>${data.packetsSent}</b> (Δ${data.packetsSentDelta})</div>
+      <div>Bytes sent: <b>${(data.bytesSent / 1024).toFixed(1)} KB</b></div>
+
+      <div class="section">🌐 Network</div>
+      <div>RTT: <b>${data.currentRoundTripTime} ms</b></div>
+      <div>Avail. incoming: <b>${data.availableIncomingBitrate} kbps</b></div>
+      <div>Avail. outgoing: <b>${data.availableOutgoingBitrate} kbps</b></div>
+    `;
+  }
+
+  // -------------------------------------------------------------------------
   // Initialise
   // -------------------------------------------------------------------------
   (async function boot() {
-    // 1. Check WebRTC support
     if (!window.RTCPeerConnection) {
       showError('مرورگر شما از WebRTC پشتیبانی نمی‌کند.');
       return;
     }
 
-    // 2. Get local media – simple constraints, let browser handle processing
+    // Log browser info for debugging
+    console.log('[room] Browser:', navigator.userAgent);
+    console.log('[room] Debug mode:', DEBUG_MODE);
+
     try {
       localStream = await navigator.mediaDevices.getUserMedia({
         video: true,
@@ -65,7 +157,6 @@
       });
     } catch (err) {
       console.warn('[room] Could not get video+audio:', err.message);
-      // Try audio only
       try {
         localStream = await navigator.mediaDevices.getUserMedia({
           video: false,
@@ -80,10 +171,14 @@
       }
     }
 
-    // 3. Add local video tile
-    addLocalVideoTile();
+    // Log local stream info
+    console.log('[room] Local stream tracks:');
+    localStream.getTracks().forEach(t => {
+      console.log(`  - ${t.kind}: id=${t.id}, enabled=${t.enabled}, readyState=${t.readyState}`);
+      console.log(`    settings:`, t.getSettings());
+    });
 
-    // 4. Connect WebSocket
+    addLocalVideoTile();
     connectWebSocket();
   })();
 
@@ -144,15 +239,16 @@
         roomLabel.textContent = `اتاق: ${roomId}`;
         updateUserCount(msg.users);
         hideLoading();
-        // Init WebRTC manager
         WebRTCManager.init({
           onRemoteStream: onRemoteStream,
           onPeerClosed: onPeerClosed,
           onIceCandidate: (targetUserId, candidate) => {
             send({ type: 'ice-candidate', target: targetUserId, data: candidate });
           },
+          onStatsUpdate: (remoteUserId, stats) => {
+            updateDebugPanel(stats);
+          },
         });
-        // Create offers to all existing users
         initiatePeersForUsers(msg.users);
         break;
 
@@ -190,7 +286,6 @@
   // WebRTC peer management
   // -------------------------------------------------------------------------
 
-  /** Create offers to all currently-known users (we are the new joiner). */
   function initiatePeersForUsers(users) {
     for (const uid of users) {
       if (uid === userId) continue;
@@ -220,6 +315,10 @@
   // Remote stream callbacks
   // -------------------------------------------------------------------------
   function onRemoteStream(remoteUserId, stream) {
+    console.log(`[room] onRemoteStream from ${remoteUserId}:`);
+    stream.getTracks().forEach(t => {
+      console.log(`  - ${t.kind}: id=${t.id}, enabled=${t.enabled}, readyState=${t.readyState}`);
+    });
     addRemoteVideoTile(remoteUserId, stream);
   }
 
@@ -236,7 +335,7 @@
     tile.id = 'tile-local';
 
     const video = document.createElement('video');
-    video.muted = true;       // avoid feedback
+    video.muted = true;
     video.autoplay = true;
     video.playsInline = true;
     video.srcObject = localStream;
@@ -251,7 +350,6 @@
   }
 
   function addRemoteVideoTile(remoteUserId, stream) {
-    // Avoid duplicates
     if (remoteVideos.has(remoteUserId)) return;
 
     const tile = document.createElement('div');
@@ -263,6 +361,13 @@
     video.playsInline = true;
     video.srcObject = stream;
 
+    // Verify audio track exists and is enabled
+    const audioTracks = stream.getAudioTracks();
+    console.log(`[room] Remote ${remoteUserId} audio tracks: ${audioTracks.length}`);
+    audioTracks.forEach(t => {
+      console.log(`  audio track: enabled=${t.enabled}, readyState=${t.readyState}, muted=${t.muted}`);
+    });
+
     const label = document.createElement('div');
     label.className = 'tile-label';
     label.textContent = `کاربر ${remoteUserId.substring(0, 6)}`;
@@ -272,6 +377,17 @@
     videoGrid.appendChild(tile);
 
     remoteVideos.set(remoteUserId, video);
+
+    // Log video element state after a short delay
+    setTimeout(() => {
+      console.log(`[room] Video element for ${remoteUserId}:`, {
+        muted: video.muted,
+        paused: video.paused,
+        readyState: video.readyState,
+        currentTime: video.currentTime,
+        audioTracks: video.srcObject?.getAudioTracks().length,
+      });
+    }, 2000);
   }
 
   function removeRemoteVideoTile(remoteUserId) {
@@ -287,28 +403,26 @@
   // Controls
   // -------------------------------------------------------------------------
 
-  // Toggle microphone
   toggleMicBtn.addEventListener('click', () => {
     micEnabled = !micEnabled;
     localStream.getAudioTracks().forEach((t) => (t.enabled = micEnabled));
     updateMicIcon();
+    console.log(`[room] Mic ${micEnabled ? 'ON' : 'OFF'}`);
   });
 
-  // Toggle camera
   toggleCamBtn.addEventListener('click', async () => {
     camEnabled = !camEnabled;
     localStream.getVideoTracks().forEach((t) => (t.enabled = camEnabled));
     updateCamIcon();
+    console.log(`[room] Cam ${camEnabled ? 'ON' : 'OFF'}`);
   });
 
-  // Leave room
   leaveBtn.addEventListener('click', () => {
     send({ type: 'leave-room' });
     cleanup();
     window.location.href = '/';
   });
 
-  // Copy link
   copyLinkBtn.addEventListener('click', () => {
     const url = `${location.origin}/room/${roomId}`;
     navigator.clipboard.writeText(url).then(() => {
@@ -383,7 +497,6 @@
     console.log(`[room] ${msg}`);
   }
 
-  // Handle page unload
   window.addEventListener('beforeunload', () => {
     send({ type: 'leave-room' });
     cleanup();
