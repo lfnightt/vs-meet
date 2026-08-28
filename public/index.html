@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MyMeet – جلسه ویدیویی</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div class="container home">
+    <!-- Hero -->
+    <header class="hero">
+      <div class="logo">
+        <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="48" height="48" rx="12" fill="#4285F4"/>
+          <path d="M18 14L36 24L18 34V14Z" fill="white"/>
+        </svg>
+        <h1>MyMeet</h1>
+      </div>
+      <p class="tagline">جلسه ویدیویی ساده، امن و رایگان</p>
+    </header>
+
+    <!-- Actions -->
+    <main class="actions">
+      <div class="card">
+        <h2>ایجاد جلسه جدید</h2>
+        <p>یک اتاق جلسه بسازید و لینک آن را با دیگران به اشتراک بگذارید.</p>
+        <button id="createBtn" class="btn btn-primary">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          ایجاد جلسه
+        </button>
+      </div>
+
+      <div class="divider"><span>یا</span></div>
+
+      <div class="card">
+        <h2>ورود به جلسه</h2>
+        <p>شناسه اتاق را وارد کنید تا به جلسه بپیوندید.</p>
+        <form id="joinForm" class="join-form">
+          <input
+            id="roomInput"
+            type="text"
+            placeholder="شناسه اتاق را وارد کنید..."
+            maxlength="64"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="submit" class="btn btn-secondary">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><path d="M4 10h12M12 4l4 6-4 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            ورود
+          </button>
+        </form>
+      </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <p>ساخته شده با ❤️ · WebRTC + Node.js</p>
+    </footer>
+  </div>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>

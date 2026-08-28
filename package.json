@@ -1,0 +1,28 @@
+{
+  "name": "my-meet",
+  "version": "1.0.0",
+  "description": "A simple, self-hosted Google Meet clone using WebRTC, WebSocket, and Node.js",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "keywords": [
+    "webrtc",
+    "video-call",
+    "meeting",
+    "websocket",
+    "real-time"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.21.0",
+    "uuid": "^14.0.2",
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

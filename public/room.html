@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>اتاق جلسه – MyMeet</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body class="room-body">
+  <!-- Top bar -->
+  <nav class="room-nav">
+    <div class="nav-right">
+      <a href="/" class="nav-logo">
+        <svg width="28" height="28" viewBox="0 0 48 48" fill="none"><rect width="48" height="48" rx="12" fill="#4285F4"/><path d="M18 14L36 24L18 34V14Z" fill="white"/></svg>
+        <span>MyMeet</span>
+      </a>
+    </div>
+    <div class="nav-center">
+      <span id="roomLabel" class="room-id-badge"></span>
+      <button id="copyLinkBtn" class="btn-icon" title="کپی لینک">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="9" y="9" width="13" height="13" rx="2" stroke="currentColor" stroke-width="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" stroke="currentColor" stroke-width="2"/></svg>
+      </button>
+    </div>
+    <div class="nav-left">
+      <span id="userCount" class="user-count">۰ نفر</span>
+    </div>
+  </nav>
+
+  <!-- Video grid -->
+  <main id="videoGrid" class="video-grid">
+    <!-- Video tiles are injected here by room.js -->
+  </main>
+
+  <!-- Loading overlay -->
+  <div id="loadingOverlay" class="loading-overlay">
+    <div class="spinner"></div>
+    <p>در حال اتصال...</p>
+  </div>
+
+  <!-- Error toast -->
+  <div id="errorToast" class="toast hidden"></div>
+
+  <!-- Bottom controls -->
+  <footer class="room-controls">
+    <button id="toggleMic" class="ctrl-btn" title="میکروفون">
+      <svg id="micOn" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" stroke="currentColor" stroke-width="2"/><path d="M19 10v2a7 7 0 01-14 0v-2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 19v4M8 23h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <svg id="micOff" class="hidden" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M12 1a3 3 0 00-3 3v4" stroke="currentColor" stroke-width="2"/><path d="M15 8.5V4a3 3 0 00-6 0v1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M19 10v2a7 7 0 01-11.9 4.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 19v4M8 23h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="1" y1="1" x2="23" y2="23" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span class="ctrl-label">میکروفون</span>
+    </button>
+
+    <button id="toggleCam" class="ctrl-btn" title="دوربین">
+      <svg id="camOn" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M23 7l-7 5 7 5V7z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><rect x="1" y="5" width="15" height="14" rx="2" stroke="currentColor" stroke-width="2"/></svg>
+      <svg id="camOff" class="hidden" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M23 7l-7 5 7 5V7z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><rect x="1" y="5" width="15" height="14" rx="2" stroke="currentColor" stroke-width="2"/><line x1="1" y1="1" x2="23" y2="23" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span class="ctrl-label">دوربین</span>
+    </button>
+
+    <button id="leaveBtn" class="ctrl-btn ctrl-leave" title="خروج">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="16,17 21,12 16,7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="21" y1="12" x2="9" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span class="ctrl-label">خروج</span>
+    </button>
+  </footer>
+
+  <script src="/js/webrtc.js"></script>
+  <script src="/js/room.js"></script>
+</body>
+</html>
