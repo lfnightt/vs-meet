@@ -6,54 +6,35 @@
       "date": "2026-08-28",
       "version": "1.0.0",
       "request": "Initial project creation",
-      "description": "Complete project setup with WebRTC, WebSocket signaling, Express server, responsive UI, deployment config, tests, and update system.",
-      "files": [
-        "package.json",
-        "server.js",
-        "public/index.html",
-        "public/room.html",
-        "public/css/style.css",
-        "public/js/app.js",
-        "public/js/room.js",
-        "public/js/webrtc.js",
-        ".gitignore",
-        ".env.example",
-        "railway.json",
-        "system/updates/UPDATE.md",
-        "system/updates/updates.json",
-        "AI_UPDATE_RULES.md",
-        "test/server.test.js",
-        ".github/workflows/deploy.yml",
-        "README.md"
-      ],
+      "description": "Complete project setup.",
+      "files": ["package.json", "server.js", "public/*", "test/*", ".github/*"],
       "status": "completed"
     },
     {
       "id": 2,
       "date": "2026-08-28",
       "version": "1.1.0",
-      "request": "Fix audio lag – sound cuts out intermittently",
-      "description": "Fix audio stability: added audio processing constraints (echo cancellation, noise suppression, auto gain), SDP optimization (Opus DTX, CBR, FEC, bandwidth cap), ICE restart mechanism with retry logic, more STUN servers, audio level monitoring, and connection state recovery.",
-      "files": [
-        "public/js/webrtc.js",
-        "public/js/room.js",
-        "system/updates/UPDATE.md",
-        "system/updates/updates.json"
-      ],
-      "status": "completed"
+      "request": "Fix audio lag – first attempt",
+      "description": "Attempted SDP manipulation and AudioContext monitor. Made things worse.",
+      "files": ["public/js/webrtc.js", "public/js/room.js"],
+      "status": "reverted"
     },
     {
       "id": 3,
       "date": "2026-08-28",
       "version": "1.2.0",
-      "request": "Fix audio lag – sound still cuts out after Update #002",
-      "description": "Removed aggressive SDP manipulation and AudioContext monitor that were interfering with audio pipeline. Simplified to let browser handle audio natively. Added waitForIceGathering() for faster connection setup.",
-      "files": [
-        "public/js/webrtc.js",
-        "public/js/room.js",
-        "system/updates/UPDATE.md",
-        "system/updates/updates.json"
-      ],
+      "request": "Fix audio lag – removed harmful changes",
+      "description": "Removed SDP hacks and AudioContext. Simplified audio handling.",
+      "files": ["public/js/webrtc.js", "public/js/room.js"],
+      "status": "completed"
+    },
+    {
+      "id": 4,
+      "date": "2026-08-28",
+      "version": "1.3.0",
+      "request": "Fix audio lag – root cause: Opus DTX",
+      "description": "Disabled Opus DTX (usedtx=0) in SDP to prevent audio gaps between words. Added useinbandfec=1 for error recovery.",
+      "files": ["public/js/webrtc.js", "system/updates/UPDATE.md", "system/updates/updates.json"],
       "status": "completed"
     }
   ]

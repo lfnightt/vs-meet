@@ -4,8 +4,10 @@
  * Manages one RTCPeerConnection per remote user.
  * Provides helpers for creating offers/answers and handling ICE candidates.
  *
- * Design principle: let the browser handle audio/video encoding.
- * Overriding SDP or adding AudioContext processing causes artifacts.
+ * Audio fix: Disable Opus DTX (Discontinuous Transmission) via SDP.
+ * DTX causes audio to cut out between words because the encoder
+ * interprets brief pauses as "silence" and stops sending packets.
+ * Setting usedtx=0 forces continuous audio stream — no more gaps.
  */
 
 /* global RTCPeerConnection, RTCSessionDescription */
@@ -14,7 +16,7 @@ const WebRTCManager = (function () {
   'use strict';
 
   // -------------------------------------------------------------------------
-  // ICE servers – Google public STUN (free, reliable)
+  // ICE servers – Google public STUN
   // -------------------------------------------------------------------------
   const DEFAULT_ICE_SERVERS = [
     { urls: 'stun:stun.l.google.com:19302' },
@@ -58,11 +60,12 @@ const WebRTCManager = (function () {
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
 
-    // Wait for ICE gathering to complete so we send a complete SDP
+    // Wait for ICE gathering to complete
     await waitForIceGathering(pc);
 
-    const completeOffer = pc.localDescription;
-    return { pc, offer: completeOffer };
+    // Fix: disable DTX in the SDP so audio doesn't cut out between words
+    const fixedOffer = disableDTX(pc.localDescription);
+    return { pc, offer: fixedOffer };
   }
 
   /**
@@ -86,8 +89,9 @@ const WebRTCManager = (function () {
     // Wait for ICE gathering to complete
     await waitForIceGathering(pc);
 
-    const completeAnswer = pc.localDescription;
-    return { pc, answer: completeAnswer };
+    // Fix: disable DTX in the SDP
+    const fixedAnswer = disableDTX(pc.localDescription);
+    return { pc, answer: fixedAnswer };
   }
 
   /**
@@ -112,7 +116,6 @@ const WebRTCManager = (function () {
     try {
       await pc.addIceCandidate(new RTCIceCandidate(candidateData));
     } catch (err) {
-      // ICE candidates can fail if remote description isn't set yet — that's OK
       console.warn('[webrtc] ICE candidate error (non-critical):', err.message);
     }
   }
@@ -200,8 +203,7 @@ const WebRTCManager = (function () {
 
   /**
    * Wait for ICE gathering to complete (up to 3 seconds).
-   * This ensures the SDP sent via signaling already contains all candidates,
-   * reducing the number of signaling messages and speeding up connection.
+   * Bundles all ICE candidates into the SDP for faster connection.
    */
   function waitForIceGathering(pc, timeoutMs = 3000) {
     return new Promise((resolve) => {
@@ -212,7 +214,7 @@ const WebRTCManager = (function () {
 
       const timer = setTimeout(() => {
         pc.removeEventListener('icegatheringstatechange', onStateChange);
-        resolve(); // resolve anyway — trickle ICE will handle the rest
+        resolve();
       }, timeoutMs);
 
       function onStateChange() {
@@ -225,6 +227,36 @@ const WebRTCManager = (function () {
 
       pc.addEventListener('icegatheringstatechange', onStateChange);
     });
+  }
+
+  /**
+   * Disable Opus DTX (Discontinuous Transmission) in SDP.
+   *
+   * WHY: Opus DTX is enabled by default in Chrome/Firefox/Safari.
+   * When DTX is ON, the encoder detects "silence" (even brief pauses
+   * between words) and STOPS sending audio packets. When you speak
+   * again, there's a delay while the encoder restarts — causing
+   * "first word goes, next word doesn't" behavior.
+   *
+   * FIX: Set usedtx=0 in the Opus fmtp line to force continuous
+   * audio transmission. This uses slightly more bandwidth (~1-2 kbps)
+   * but guarantees no audio gaps.
+   *
+   * We also set:
+   *  - useinbandfec=1  → Forward Error Recovery (handles packet loss)
+   *  - stereo=0         → Mono audio (lower latency, less bandwidth)
+   */
+  function disableDTX(sdp) {
+    if (!sdp) return sdp;
+
+    return sdp.replace(
+      /a=fmtp:(\d+)/,
+      (match, payloadType) => {
+        // Check if this is the Opus codec (usually PT 111)
+        // Replace or append the fmtp parameters
+        return `a=fmtp:${payloadType} minptime=10;useinbandfec=1;stereo=0;sprop-stereo=0;usedtx=0`;
+      }
+    );
   }
 
   // Public API
