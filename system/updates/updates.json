@@ -27,6 +27,20 @@
         "README.md"
       ],
       "status": "completed"
+    },
+    {
+      "id": 2,
+      "date": "2026-08-28",
+      "version": "1.1.0",
+      "request": "Fix audio lag – sound cuts out intermittently",
+      "description": "Fix audio stability: added audio processing constraints (echo cancellation, noise suppression, auto gain), SDP optimization (Opus DTX, CBR, FEC, bandwidth cap), ICE restart mechanism with retry logic, more STUN servers, audio level monitoring, and connection state recovery.",
+      "files": [
+        "public/js/webrtc.js",
+        "public/js/room.js",
+        "system/updates/UPDATE.md",
+        "system/updates/updates.json"
+      ],
+      "status": "completed"
     }
   ]
 }

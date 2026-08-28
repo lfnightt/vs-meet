@@ -47,3 +47,47 @@ Create the complete MyMeet project — a Google Meet clone using WebRTC, WebSock
 **Status:** Completed
 
 ---
+
+## UPDATE #002
+
+**Date:** 2026-08-28  
+**Version:** 1.1.0  
+**Request:** Fix audio lag – sound cuts out intermittently (first word goes, next word doesn't)  
+**Description:**  
+Fix audio stability issues in WebRTC connections. The problem was caused by:
+
+1. Missing audio processing constraints (echo cancellation, noise suppression, auto gain)
+2. No SDP optimization for audio bandwidth and codec settings
+3. No ICE restart mechanism for recovering from broken connections
+4. Only 2 STUN servers (not enough for reliable NAT traversal)
+
+**Changes made:**
+
+- `webrtc.js`: Complete rewrite of peer connection management
+  - Added audio constraints: echoCancellation, noiseSuppression, autoGainControl, mono channel
+  - Added SDP optimization: audio bandwidth cap (50kbps), Opus DTX, CBR mode, FEC
+  - Added ICE restart mechanism with retry logic (max 3 attempts)
+  - Added connection state monitoring with automatic recovery
+  - Added more STUN servers (5 total) for better NAT traversal
+  - Added `iceCandidatePoolSize`, `bundlePolicy`, `rtcpMuxPolicy` for stability
+  - Added `getMediaConstraints()` for consistent audio/video settings
+  - Added re-negotiation support for existing peers
+
+- `room.js`: Updated media handling and signaling
+  - Uses optimized media constraints from WebRTCManager
+  - Added `applyAudioProcessing()` to force audio track processing
+  - Added audio level monitor to detect silence/mic issues
+  - Added ICE restart offer handling in signaling
+  - Added graceful fallback for getUserMedia failures
+  - Cleanup now stops audio monitor on leave
+
+**Files modified:**
+
+- `public/js/webrtc.js`
+- `public/js/room.js`
+- `system/updates/UPDATE.md`
+- `system/updates/updates.json`
+
+**Status:** Completed
+
+---

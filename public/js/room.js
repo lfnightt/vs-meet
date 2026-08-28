@@ -54,21 +54,33 @@
       return;
     }
 
-    // 2. Get local media
+    // 2. Get local media with optimized constraints
+    const constraints = WebRTCManager.getMediaConstraints();
     try {
-      localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      localStream = await navigator.mediaDevices.getUserMedia(constraints);
     } catch (err) {
-      console.warn('[room] getUserMedia error:', err);
-      // Allow joining without camera
+      console.warn('[room] getUserMedia error (video+audio):', err);
+      // Allow joining without camera – keep audio-only
       try {
-        localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+        localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: constraints.audio });
         camEnabled = false;
         updateCamIcon();
       } catch (err2) {
-        showError('دسترسی به میکروفون و دوربین امکان‌پذیر نیست.');
-        return;
+        console.warn('[room] getUserMedia error (audio only):', err2);
+        // Last resort: try with minimal constraints
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+          camEnabled = false;
+          updateCamIcon();
+        } catch (err3) {
+          showError('دسترسی به میکروفون و دوربین امکان‌پذیر نیست.');
+          return;
+        }
       }
     }
+
+    // 3. Apply audio constraints to ensure processing is active
+    applyAudioProcessing();
 
     // 3. Add local video tile
     addLocalVideoTile();
@@ -166,7 +178,13 @@
         break;
 
       case 'ice-candidate':
-        WebRTCManager.handleIceCandidate(msg.from, msg.data);
+        // Could be a regular ICE candidate or an ICE restart offer
+        if (msg.data && msg.data.restartOffer) {
+          // This is an ICE restart request from a peer
+          handleIceRestartOffer(msg.from, msg.data.restartOffer);
+        } else {
+          WebRTCManager.handleIceCandidate(msg.from, msg.data);
+        }
         break;
 
       case 'error':
@@ -205,6 +223,90 @@
       send({ type: 'answer', target: msg.from, data: answer });
     } catch (err) {
       console.error('[room] handleOffer error:', err);
+    }
+  }
+
+  /**
+   * Handle an ICE restart offer from a peer whose connection failed.
+   */
+  async function handleIceRestartOffer(fromUserId, restartOffer) {
+    try {
+      log(`Handling ICE restart from ${fromUserId}`);
+      const { answer } = await WebRTCManager.handleOffer(fromUserId, restartOffer, localStream);
+      send({ type: 'answer', target: fromUserId, data: answer });
+    } catch (err) {
+      console.error('[room] ICE restart offer error:', err);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Audio processing – ensure audio tracks have processing enabled
+  // -------------------------------------------------------------------------
+  function applyAudioProcessing() {
+    if (!localStream) return;
+    const audioTracks = localStream.getAudioTracks();
+    for (const track of audioTracks) {
+      // Apply constraints to existing track
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+
+      // Try to apply enhanced constraints via applyConstraints
+      if (track.applyConstraints) {
+        track.applyConstraints({
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        }).catch(() => {
+          // Some browsers don't support all constraints – that's OK
+        });
+      }
+
+      log(`Audio track: ${track.label}, enabled=${track.enabled}`);
+    }
+
+    // Optional: monitor audio levels to detect silence issues
+    startAudioMonitor();
+  }
+
+  /**
+   * Monitor audio levels – logs warnings if no audio is detected.
+   * Helps debug the "first word goes, rest doesn't" issue.
+   */
+  let audioMonitorInterval = null;
+  function startAudioMonitor() {
+    if (audioMonitorInterval) return;
+
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const source = audioCtx.createMediaStreamSource(localStream);
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 512;
+    source.connect(analyser);
+
+    const dataArray = new Uint8Array(analyser.frequencyBinCount);
+    let silenceCount = 0;
+
+    audioMonitorInterval = setInterval(() => {
+      analyser.getByteFrequencyData(dataArray);
+      let sum = 0;
+      for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+      const average = sum / dataArray.length;
+
+      if (average < 5) {
+        silenceCount++;
+        if (silenceCount > 20) { // ~4 seconds of silence
+          console.warn('[room] Audio monitor: prolonged silence detected. Mic may be muted or not working.');
+          silenceCount = 0;
+        }
+      } else {
+        silenceCount = 0;
+      }
+    }, 200);
+  }
+
+  function stopAudioMonitor() {
+    if (audioMonitorInterval) {
+      clearInterval(audioMonitorInterval);
+      audioMonitorInterval = null;
     }
   }
 
@@ -364,6 +466,7 @@
   }
 
   function cleanup() {
+    stopAudioMonitor();
     if (localStream) {
       localStream.getTracks().forEach((t) => t.stop());
     }
