@@ -361,22 +361,43 @@
     video.playsInline = true;
     video.srcObject = stream;
 
-    // Verify audio track exists and is enabled
+    // CRITICAL: Force play immediately — some browsers block autoplay
+    // for unmuted elements. Retry until successful.
+    const forcePlay = () => {
+      if (video.paused) {
+        video.play().catch(() => {
+          // Retry after 500ms if autoplay is blocked
+          setTimeout(forcePlay, 500);
+        });
+      }
+    };
+    forcePlay();
+
+    // Monitor audio track — detect when it becomes live and unmuted
     const audioTracks = stream.getAudioTracks();
     console.log(`[room] Remote ${remoteUserId} audio tracks: ${audioTracks.length}`);
     audioTracks.forEach(t => {
       console.log(`  audio track: enabled=${t.enabled}, readyState=${t.readyState}, muted=${t.muted}`);
 
-      // Track mute/unmute events — critical for debugging audio gaps
+      // When audio track unmutes, force play and log timing
+      t.addEventListener('unmute', () => {
+        console.log(`[room] ✅ Audio track UNMUTED for ${remoteUserId} — forcing play`);
+        forcePlay();
+      });
+
       t.addEventListener('mute', () => {
         console.warn(`[room] ⚠️ Audio track MUTED for ${remoteUserId}!`);
       });
-      t.addEventListener('unmute', () => {
-        console.log(`[room] ✅ Audio track UNMUTED for ${remoteUserId}`);
-      });
+
       t.addEventListener('ended', () => {
         console.error(`[room] ❌ Audio track ENDED for ${remoteUserId}!`);
       });
+
+      // If track is already unmuted, play immediately
+      if (!t.muted && t.readyState === 'live') {
+        console.log(`[room] Audio track already live for ${remoteUserId} — playing`);
+        forcePlay();
+      }
     });
 
     const label = document.createElement('div');
@@ -389,7 +410,7 @@
 
     remoteVideos.set(remoteUserId, video);
 
-    // Periodic audio track monitoring — detect mute/unmute gaps
+    // Periodic audio track monitoring
     const audioMonitor = setInterval(() => {
       const tracks = stream.getAudioTracks();
       if (tracks.length === 0) return;
@@ -397,11 +418,15 @@
       if (t.muted || t.readyState !== 'live') {
         console.warn(`[room] ⚠️ Audio monitor: muted=${t.muted}, readyState=${t.readyState}, enabled=${t.enabled}`);
       }
+      // Also check if video element is paused and try to resume
+      if (video.paused) {
+        console.warn(`[room] ⚠️ Video element paused — forcing play`);
+        forcePlay();
+      }
     }, 2000);
-    // Store interval for cleanup
     video._audioMonitorInterval = audioMonitor;
 
-    // Log video element state after a short delay
+    // Log video element state after a delay
     setTimeout(() => {
       console.log(`[room] Video element for ${remoteUserId}:`, {
         muted: video.muted,
