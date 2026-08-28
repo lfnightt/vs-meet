@@ -273,8 +273,12 @@ const WebRTCManager = (function () {
       if (sender.track && sender.track.kind === 'audio') {
         try {
           const params = sender.getParameters();
+          console.log(`[webrtc] Full audio sender params for ${userId}:`, JSON.stringify(params, null, 2));
           const dtxStatus = params.encodings?.[0]?.dtx;
           console.log(`[webrtc] DTX verification for ${userId}: encoding.dtx = "${dtxStatus}"`);
+          if (dtxStatus === undefined || dtxStatus !== 'disabled') {
+            console.warn(`[webrtc] ⚠️ DTX is NOT disabled! Current value: "${dtxStatus}". Browser may not support dtx parameter.`);
+          }
         } catch (err) {
           console.warn('[webrtc] DTX verification failed:', err.message);
         }

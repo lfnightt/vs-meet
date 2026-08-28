@@ -366,6 +366,17 @@
     console.log(`[room] Remote ${remoteUserId} audio tracks: ${audioTracks.length}`);
     audioTracks.forEach(t => {
       console.log(`  audio track: enabled=${t.enabled}, readyState=${t.readyState}, muted=${t.muted}`);
+
+      // Track mute/unmute events — critical for debugging audio gaps
+      t.addEventListener('mute', () => {
+        console.warn(`[room] ⚠️ Audio track MUTED for ${remoteUserId}!`);
+      });
+      t.addEventListener('unmute', () => {
+        console.log(`[room] ✅ Audio track UNMUTED for ${remoteUserId}`);
+      });
+      t.addEventListener('ended', () => {
+        console.error(`[room] ❌ Audio track ENDED for ${remoteUserId}!`);
+      });
     });
 
     const label = document.createElement('div');
@@ -377,6 +388,18 @@
     videoGrid.appendChild(tile);
 
     remoteVideos.set(remoteUserId, video);
+
+    // Periodic audio track monitoring — detect mute/unmute gaps
+    const audioMonitor = setInterval(() => {
+      const tracks = stream.getAudioTracks();
+      if (tracks.length === 0) return;
+      const t = tracks[0];
+      if (t.muted || t.readyState !== 'live') {
+        console.warn(`[room] ⚠️ Audio monitor: muted=${t.muted}, readyState=${t.readyState}, enabled=${t.enabled}`);
+      }
+    }, 2000);
+    // Store interval for cleanup
+    video._audioMonitorInterval = audioMonitor;
 
     // Log video element state after a short delay
     setTimeout(() => {
@@ -393,6 +416,10 @@
   function removeRemoteVideoTile(remoteUserId) {
     const video = remoteVideos.get(remoteUserId);
     if (video) {
+      // Stop audio monitor
+      if (video._audioMonitorInterval) {
+        clearInterval(video._audioMonitorInterval);
+      }
       const tile = video.closest('.video-tile');
       if (tile) tile.remove();
       remoteVideos.delete(remoteUserId);
